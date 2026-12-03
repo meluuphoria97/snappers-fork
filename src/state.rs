@@ -267,7 +267,7 @@ impl SelectionModel {
         self.local_rect = rect;
     }
 
-    pub fn capture_region(&self) -> Rect {
+    pub fn capture_region_local(&self) -> Rect { self.local_rect }\n\n    pub fn capture_region(&self) -> Rect {
         let bounds = self.output_global_bounds(self.selected_output);
         Rect::new(
             bounds.x + self.local_rect.x,
