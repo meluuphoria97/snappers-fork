@@ -53,7 +53,8 @@ snappers config-path
 Notes:
 
 - `area` opens the niri-style selection overlay.
-- `screen` captures the output under the pointer by default.\n- `area` restores the last rectangle on the same output; the geometry is saved separately from screenshot files, even when the picker is cancelled. If the output resolution changes, the rectangle is clamped to fit.
+- `screen` captures the output under the pointer by default.
+- `area` restores the last rectangle on the same output. Its geometry is stored separately from screenshots and saved even if the picker is cancelled; if the resolution changes, the rectangle is clamped to fit.\n- `area` restores the last rectangle on the same output; the geometry is saved separately from screenshot files, even when the picker is cancelled. If the output resolution changes, the rectangle is clamped to fit.
 - `screen --output <name>` bypasses auto-selection and captures the named output.
 - captures are copied to the clipboard; saving to disk is enabled by default and can be disabled with `--write-to-disk=false`.
 
@@ -81,6 +82,28 @@ confirm = ["Return", "space"]
 copy_only = ["Ctrl+C"]
 cancel = ["Escape"]
 toggle_pointer = ["p"]
+
+# Optional: instruction bar corner radius (0–64, default 8)
+panel_radius = 12.0
+
+# Remember the last selection rectangle, including after cancelling (default true)
+persist_selection = true
+
+[theme]
+name = "catppuccin"
+flavor = "mocha"
+
+# Override any individual color with #RRGGBB or #RRGGBBAA.
+# Omitted values keep the selected theme's colors.
+[theme.colors]
+panel_bg = "#181825"
+panel_border = "#45475A"
+text = "#BAC2DE"
+text_dim = "#A6ADC8"
+badge_bg = "#313244"
+badge_text = "#B4BEFE"
+accent = "#89B4FA"
+dim_mask = "#11111B80"
 ```
 
 If `screen` cannot determine the output under the pointer, it fails clearly and asks for `--output`.
