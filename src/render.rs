@@ -314,7 +314,7 @@ fn render_panel(text: &str, theme: &Theme, corner_radius: f64) -> Result<PixelSu
 
         // Rounded-rect background
         let inset = BORDER / 2.0;
-        rounded_rect(&cr, inset, inset, width as f64 - BORDER, height as f64 - BORDER, corner_radius);
+        rounded_rect(&cr, inset, inset, width as f64 - BORDER, height as f64 - BORDER, corner_radius.min((width as f64 - BORDER) / 2.0).min((height as f64 - BORDER) / 2.0));
         cr.save()?;
         cr.clip_preserve();
         theme.panel_bg.set_source(&cr);
