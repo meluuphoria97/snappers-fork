@@ -115,6 +115,7 @@ pub fn select_region(
         let logical_rect = logical_rect(info).unwrap_or(capture.logical_rect);
         let size = Size::new(logical_rect.width, logical_rect.height);
         matched.push(OverlaySurface {
+            output_name: capture.name.clone(),
             logical_rect,
             logical_size: size,
             scale_factor: info.scale_factor.max(1),
@@ -154,8 +155,11 @@ pub fn select_region(
         app.panels.clone(),
         theme,
     )?);
-    let restored = if app.config.persist_selection {\n        load_selection().and_then(|(name, rect)| matched.iter().position(|surface| surface.output_name == name).map(|index| (index, rect)))\n    } else { None };\n    app.model = Some(SelectionModel::with_selection(model_outputs, restored.as_ref().map_or(0, |(index, _)| *index), show_pointer, restored.map(|(_, rect)| rect)));
+    let restored = if app.config.persist_selection {
+        load_selection().and_then(|(name, rect)| app.overlays.iter().position(|surface| surface.output_name == name).map(|index| (index, rect)))
+    } else { None };
     app.overlays = matched;
+    app.model = Some(SelectionModel::with_selection(model_outputs, restored.as_ref().map_or(0, |(index, _)| *index), show_pointer, restored.map(|(_, rect)| rect)));
 
     while app.exit.is_none() {
         event_queue.blocking_dispatch(&mut app)?;
@@ -164,10 +168,21 @@ pub fn select_region(
         }
     }
 
-    if app.config.persist_selection {\n        if let Some(model) = app.model.as_ref() {\n            let index = model.selected_output_index();\n            if let Some(surface) = app.overlays.get(index) {\n                if let Err(err) = save_selection(&surface.output_name, model.capture_region_local()) {\n                    tracing::warn!("failed to save selection geometry: {err:#}");\n                }\n            }\n        }\n    }\n    Ok(app.exit.unwrap_or(None))
+    if app.config.persist_selection {
+        if let Some(model) = app.model.as_ref() {
+            let index = model.selected_output_index();
+            if let Some(surface) = app.overlays.get(index) {
+                if let Err(err) = save_selection(&surface.output_name, model.capture_region_local()) {
+                    tracing::warn!("failed to save selection geometry: {err:#}");
+                }
+            }
+        }
+    }
+    Ok(app.exit.unwrap_or(None))
 }
 
 struct OverlaySurface {
+    output_name: String,
     logical_rect: Rect,
     logical_size: Size,
     scale_factor: i32,
