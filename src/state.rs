@@ -37,7 +37,7 @@ pub struct SelectionModel {
 }
 
 impl SelectionModel {
-    pub fn new(outputs: Vec<OutputState>, default_output: usize, show_pointer: bool) -> Self {
+    pub fn new(outputs: Vec<OutputState>, default_output: usize, show_pointer: bool) -> Self {\n        Self::with_selection(outputs, default_output, show_pointer, None)\n    }\n\n    pub fn with_selection(outputs: Vec<OutputState>, default_output: usize, show_pointer: bool, restored: Option<Rect>) -> Self {
         let output = &outputs[default_output];
         let width = (output.logical_rect.width / 2).max(1);
         let height = (output.logical_rect.height / 2).max(1);
