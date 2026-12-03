@@ -7,13 +7,15 @@ use directories::{ProjectDirs, UserDirs};
 use serde::Deserialize;
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
 
-use crate::theme::Theme;
+use crate::theme::{Rgba, Theme};
 
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub screenshot_path: Option<String>,
     pub keymap: Keymap,
     pub theme: Theme,
+    pub panel_radius: f64,
+    pub persist_selection: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -48,12 +50,27 @@ struct FileConfig {
     screenshot_path: Option<Option<String>>,
     keymap: Option<FileKeymap>,
     theme: Option<FileThemeConfig>,
+    panel_radius: Option<f64>,
+    persist_selection: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct FileThemeConfig {
     name: Option<String>,
     flavor: Option<String>,
+    colors: Option<FileThemeColors>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct FileThemeColors {
+    panel_bg: Option<String>,
+    panel_border: Option<String>,
+    text: Option<String>,
+    text_dim: Option<String>,
+    badge_bg: Option<String>,
+    badge_text: Option<String>,
+    accent: Option<String>,
+    dim_mask: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -92,16 +109,36 @@ impl AppConfig {
         let defaults = Keymap::default();
         let file_keymap = file.keymap.unwrap_or_default();
         let file_theme = file.theme.unwrap_or_default();
-        let theme = crate::theme::resolve_theme(
+        let mut theme = crate::theme::resolve_theme(
             file_theme.name.as_deref(),
             file_theme.flavor.as_deref(),
         )?;
+        let colors = file_theme.colors.unwrap_or_default();
+        macro_rules! apply_color {
+            ($field:ident) => {
+                if let Some(value) = colors.$field {
+                    theme.$field = Rgba::parse_hex(&value)?;
+                }
+            };
+        }
+        apply_color!(panel_bg);
+        apply_color!(panel_border);
+        apply_color!(text);
+        apply_color!(text_dim);
+        apply_color!(badge_bg);
+        apply_color!(badge_text);
+        apply_color!(accent);
+        apply_color!(dim_mask);
+        let panel_radius = file.panel_radius.unwrap_or(8.0);
+        anyhow::ensure!(panel_radius.is_finite() && (0.0..=64.0).contains(&panel_radius), "panel_radius must be between 0 and 64");
 
         Ok(Self {
             screenshot_path: file
                 .screenshot_path
                 .unwrap_or_else(|| Some(default_screenshot_pattern())),
             theme,
+            panel_radius,
+            persist_selection: file.persist_selection.unwrap_or(true),
             keymap: Keymap {
                 confirm: parse_bindings(file_keymap.confirm, defaults.confirm)?,
                 copy_only: parse_bindings(file_keymap.copy_only, defaults.copy_only)?,
@@ -148,6 +185,8 @@ impl Default for AppConfig {
             screenshot_path: Some(default_screenshot_pattern()),
             keymap: Keymap::default(),
             theme: Theme::default(),
+            panel_radius: 8.0,
+            persist_selection: true,
         }
     }
 }
@@ -187,6 +226,30 @@ pub fn config_path() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("io", "github", "snappers")
         .context("could not resolve XDG project directories")?;
     Ok(dirs.config_dir().join("config.toml"))
+}
+
+pub fn selection_path() -> Result<PathBuf> {
+    let dirs = ProjectDirs::from("io", "github", "snappers")
+        .context("could not resolve XDG project directories")?;
+    Ok(dirs.config_dir().join("selection.toml"))
+}
+
+pub fn load_selection() -> Option<(String, crate::geometry::Rect)> {
+    #[derive(Deserialize)]
+    struct Saved { output: String, x: i32, y: i32, width: i32, height: i32 }
+    let raw = fs::read_to_string(selection_path().ok()?).ok()?;
+    let saved: Saved = toml::from_str(&raw).ok()?;
+    (saved.width > 0 && saved.height > 0).then_some((saved.output, crate::geometry::Rect::new(saved.x, saved.y, saved.width, saved.height)))
+}
+
+pub fn save_selection(output: &str, rect: crate::geometry::Rect) -> Result<()> {
+    let path = selection_path()?;
+    if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
+    let contents = format!("output = {}\nx = {}\ny = {}\nwidth = {}\nheight = {}\n", toml::Value::String(output.to_owned()), rect.x, rect.y, rect.width, rect.height);
+    let temp = path.with_extension("toml.tmp");
+    fs::write(&temp, contents)?;
+    fs::rename(temp, path)?;
+    Ok(())
 }
 
 pub fn default_screenshot_pattern() -> String {

@@ -51,10 +51,10 @@ impl PixelSurface {
     }
 }
 
-pub fn build_panel_assets(theme: &Theme) -> Result<PanelAssets> {
+pub fn build_panel_assets(theme: &Theme, corner_radius: f64) -> Result<PanelAssets> {
     Ok(PanelAssets {
-        show_pointer: render_panel(&panel_markup("show", theme), theme)?,
-        hide_pointer: render_panel(&panel_markup("hide", theme), theme)?,
+        show_pointer: render_panel(&panel_markup("show", theme), theme, corner_radius)?,
+        hide_pointer: render_panel(&panel_markup("hide", theme), theme, corner_radius)?,
     })
 }
 
@@ -287,7 +287,7 @@ pub fn capture_button_hit(panel_rect: Rect, point: Point) -> bool {
     dx * dx + dy * dy <= radius * radius
 }
 
-fn render_panel(text: &str, theme: &Theme) -> Result<PixelSurface> {
+fn render_panel(text: &str, theme: &Theme, corner_radius: f64) -> Result<PixelSurface> {
     let mut font = FontDescription::from_string(FONT);
     font.set_absolute_size((14 * pango::SCALE) as f64);
 
@@ -314,7 +314,7 @@ fn render_panel(text: &str, theme: &Theme) -> Result<PixelSurface> {
 
         // Rounded-rect background
         let inset = BORDER / 2.0;
-        rounded_rect(&cr, inset, inset, width as f64 - BORDER, height as f64 - BORDER, CORNER_RADIUS);
+        rounded_rect(&cr, inset, inset, width as f64 - BORDER, height as f64 - BORDER, corner_radius.min((width as f64 - BORDER) / 2.0).min((height as f64 - BORDER) / 2.0));
         cr.save()?;
         cr.clip_preserve();
         theme.panel_bg.set_source(&cr);
@@ -374,7 +374,7 @@ mod tests {
     #[test]
     fn build_panel_assets_renders_pixel_buffers() {
         let theme = Theme::default();
-        let assets = build_panel_assets(&theme).expect("panel assets should render");
+        let assets = build_panel_assets(&theme, CORNER_RADIUS).expect("panel assets should render");
         assert!(assets.show_pointer.width > 0);
         assert!(assets.show_pointer.height > 0);
         assert!(!assets.show_pointer.data.is_empty());
@@ -392,7 +392,7 @@ mod tests {
             height: 2,
             data: vec![255; 2 * 2 * 4],
         };
-        let assets = build_panel_assets(&theme).expect("panel assets should render");
+        let assets = build_panel_assets(&theme, CORNER_RADIUS).expect("panel assets should render");
         let mut panel = assets.show_pointer.clone();
         let mut surface =
             ImageSurface::create(Format::ARgb32, output_size.width, output_size.height)
