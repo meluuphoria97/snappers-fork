@@ -37,16 +37,20 @@ pub struct SelectionModel {
 }
 
 impl SelectionModel {
-    pub fn new(outputs: Vec<OutputState>, default_output: usize, show_pointer: bool) -> Self {\n        Self::with_selection(outputs, default_output, show_pointer, None)\n    }\n\n    pub fn with_selection(outputs: Vec<OutputState>, default_output: usize, show_pointer: bool, restored: Option<Rect>) -> Self {
+    pub fn new(outputs: Vec<OutputState>, default_output: usize, show_pointer: bool) -> Self {
+        Self::with_selection(outputs, default_output, show_pointer, None)
+    }
+
+    pub fn with_selection(outputs: Vec<OutputState>, default_output: usize, show_pointer: bool, restored: Option<Rect>) -> Self {
         let output = &outputs[default_output];
         let width = (output.logical_rect.width / 2).max(1);
         let height = (output.logical_rect.height / 2).max(1);
-        let local_rect = Rect::new(
+        let local_rect = restored.unwrap_or_else(|| Rect::new(
             output.logical_rect.width / 4,
             output.logical_rect.height / 4,
             width,
             height,
-        );
+        )).clamp_within(Rect::new(0, 0, output.logical_rect.width, output.logical_rect.height));
 
         Self {
             outputs,
@@ -267,7 +271,9 @@ impl SelectionModel {
         self.local_rect = rect;
     }
 
-    pub fn capture_region_local(&self) -> Rect { self.local_rect }\n\n    pub fn capture_region(&self) -> Rect {
+    pub fn capture_region_local(&self) -> Rect { self.local_rect }
+
+    pub fn capture_region(&self) -> Rect {
         let bounds = self.output_global_bounds(self.selected_output);
         Rect::new(
             bounds.x + self.local_rect.x,
