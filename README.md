@@ -53,7 +53,7 @@ snappers config-path
 Notes:
 
 - `area` opens the niri-style selection overlay.
-- `screen` captures the output under the pointer by default.
+- `screen` captures the output under the pointer by default.\n- `area` restores the last rectangle on the same output; the geometry is saved separately from screenshot files, even when the picker is cancelled. If the output resolution changes, the rectangle is clamped to fit.
 - `screen --output <name>` bypasses auto-selection and captures the named output.
 - captures are copied to the clipboard; saving to disk is enabled by default and can be disabled with `--write-to-disk=false`.
 
