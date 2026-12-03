@@ -77,17 +77,17 @@ Example config:
 ```toml
 screenshot_path = "~/Pictures/Screenshots/Snappers %Y-%m-%d %H-%M-%S.png"
 
-[keymap]
-confirm = ["Return", "space"]
-copy_only = ["Ctrl+C"]
-cancel = ["Escape"]
-toggle_pointer = ["p"]
-
 # Optional: instruction bar corner radius (0–64, default 8)
 panel_radius = 12.0
 
 # Remember the last selection rectangle, including after cancelling (default true)
 persist_selection = true
+
+[keymap]
+confirm = ["Return", "space"]
+copy_only = ["Ctrl+C"]
+cancel = ["Escape"]
+toggle_pointer = ["p"]
 
 [theme]
 name = "catppuccin"
