@@ -156,7 +156,7 @@ pub fn select_region(
         theme,
     )?);
     let restored = if app.config.persist_selection {
-        load_selection().and_then(|(name, rect)| app.overlays.iter().position(|surface| surface.output_name == name).map(|index| (index, rect)))
+        load_selection().and_then(|(name, rect)| matched.iter().position(|surface| surface.output_name == name).map(|index| (index, rect)))
     } else { None };
     app.overlays = matched;
     app.model = Some(SelectionModel::with_selection(model_outputs, restored.as_ref().map_or(0, |(index, _)| *index), show_pointer, restored.map(|(_, rect)| rect)));
