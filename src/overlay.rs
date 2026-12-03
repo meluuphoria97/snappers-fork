@@ -31,7 +31,7 @@ use wayland_client::{
 
 use crate::{
     capture::{CaptureOutput, CaptureSnapshot},
-    config::{AppConfig, KeyBinding},
+    config::{AppConfig, KeyBinding, load_selection, save_selection},
     geometry::{Point, Rect, Size},
     overlay_renderer::{OverlayRenderer, RendererOutputInit},
     render::{PanelAssets, PixelSurface, build_panel_assets, capture_button_hit},
@@ -67,7 +67,7 @@ pub fn select_region(
         seat_state: SeatState::new(&globals, &qh),
         output_state: OutputState::new(&globals, &qh),
         shm,
-        panels: build_panel_assets(&theme)?,
+        panels: build_panel_assets(&theme, config.panel_radius)?,
         overlays: Vec::new(),
         model: None,
         renderer: None,
@@ -154,7 +154,7 @@ pub fn select_region(
         app.panels.clone(),
         theme,
     )?);
-    app.model = Some(SelectionModel::new(model_outputs, 0, show_pointer));
+    let restored = if app.config.persist_selection {\n        load_selection().and_then(|(name, rect)| matched.iter().position(|surface| surface.output_name == name).map(|index| (index, rect)))\n    } else { None };\n    app.model = Some(SelectionModel::with_selection(model_outputs, restored.as_ref().map_or(0, |(index, _)| *index), show_pointer, restored.map(|(_, rect)| rect)));
     app.overlays = matched;
 
     while app.exit.is_none() {
@@ -164,7 +164,7 @@ pub fn select_region(
         }
     }
 
-    Ok(app.exit.unwrap_or(None))
+    if app.config.persist_selection {\n        if let Some(model) = app.model.as_ref() {\n            let index = model.selected_output_index();\n            if let Some(surface) = app.overlays.get(index) {\n                if let Err(err) = save_selection(&surface.output_name, model.capture_region_local()) {\n                    tracing::warn!("failed to save selection geometry: {err:#}");\n                }\n            }\n        }\n    }\n    Ok(app.exit.unwrap_or(None))
 }
 
 struct OverlaySurface {
