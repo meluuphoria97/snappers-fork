@@ -21,7 +21,7 @@ use crate::{
     clipboard::serve_png_clipboard,
     config::AppConfig,
     daemon::{DaemonRequest, try_send},
-    overlay::select_region,
+    overlay::{OverlaySession, select_region},
     save::persist_capture,
 };
 
@@ -62,11 +62,24 @@ fn main() -> Result<()> {
 pub(crate) fn handle_daemon_request(
     backend: &CaptureBackend,
     request: DaemonRequest,
+    overlay_session: &mut Option<OverlaySession>,
 ) -> Result<()> {
     let config = AppConfig::load()?;
     match request {
         DaemonRequest::Screen(options) => capture_screen(backend, options, &config),
-        DaemonRequest::Area(options) => capture_area(backend, options, &config),
+        DaemonRequest::Area(options) => {
+            let snapshot = backend.snapshot()?;
+            if overlay_session.is_none() {
+                *overlay_session = Some(OverlaySession::new(snapshot.clone(), config.clone())?);
+            }
+            capture_area_with_snapshot(
+                backend,
+                options,
+                &config,
+                snapshot,
+                overlay_session.as_mut(),
+            )
+        }
     }
 }
 
@@ -94,7 +107,20 @@ fn capture_area(
     config: &AppConfig,
 ) -> Result<()> {
     let snapshot = backend.snapshot()?;
-    let selection = select_region(snapshot, config.clone(), options.show_pointer)?;
+    capture_area_with_snapshot(backend, options, config, snapshot, None)
+}
+
+fn capture_area_with_snapshot(
+    backend: &CaptureBackend,
+    options: CaptureOptions,
+    config: &AppConfig,
+    snapshot: crate::capture::CaptureSnapshot,
+    overlay_session: Option<&mut OverlaySession>,
+) -> Result<()> {
+    let selection = match overlay_session {
+        Some(session) => session.select_region(snapshot, options.show_pointer)?,
+        None => select_region(snapshot, config.clone(), options.show_pointer)?,
+    };
 
     let Some(selection) = selection else {
         return Ok(());
