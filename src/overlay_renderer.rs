@@ -76,6 +76,13 @@ impl OverlayRenderer {
             Self::Shm(renderer) => renderer.draw(model),
         }
     }
+
+    pub fn update_screenshots(&mut self, outputs: &[RendererOutputInit]) -> Result<()> {
+        match self {
+            Self::Wgpu(renderer) => renderer.update_screenshots(outputs),
+            Self::Shm(renderer) => renderer.update_screenshots(outputs),
+        }
+    }
 }
 
 pub(crate) struct ShmRenderer {
@@ -128,6 +135,17 @@ impl ShmRenderer {
             anyhow::bail!("invalid output index {index} for shm renderer");
         };
         output.logical_size = logical_size;
+        Ok(())
+    }
+
+    fn update_screenshots(&mut self, outputs: &[RendererOutputInit]) -> Result<()> {
+        if outputs.len() != self.outputs.len() {
+            anyhow::bail!("output count changed while reusing the shm renderer");
+        }
+        for (current, next) in self.outputs.iter_mut().zip(outputs) {
+            current.with_pointer = next.with_pointer.clone();
+            current.without_pointer = next.without_pointer.clone();
+        }
         Ok(())
     }
 
@@ -524,6 +542,46 @@ impl WgpuRenderer {
             outputs,
             theme,
         })
+    }
+
+    fn update_screenshots(&mut self, outputs: &[RendererOutputInit]) -> Result<()> {
+        if outputs.len() != self.outputs.len() {
+            anyhow::bail!("output count changed while reusing the wgpu renderer");
+        }
+
+        for (current, next) in self.outputs.iter_mut().zip(outputs) {
+            if current._with_pointer_texture.size != Size::new(next.with_pointer.width, next.with_pointer.height)
+                || current._without_pointer_texture.size != Size::new(next.without_pointer.width, next.without_pointer.height)
+            {
+                anyhow::bail!("screenshot dimensions changed; the wgpu renderer must be recreated");
+            }
+
+            for (texture, pixels) in [
+                (&current._with_pointer_texture._texture, &next.with_pointer),
+                (&current._without_pointer_texture._texture, &next.without_pointer),
+            ] {
+                self.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &pixels.data,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some((pixels.width.max(1) * 4) as u32),
+                        rows_per_image: Some(pixels.height.max(1) as u32),
+                    },
+                    wgpu::Extent3d {
+                        width: pixels.width.max(1) as u32,
+                        height: pixels.height.max(1) as u32,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
+        Ok(())
     }
 
     fn resize_output(&mut self, index: usize, logical_size: Size, scale_factor: i32) -> Result<()> {
