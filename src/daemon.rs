@@ -16,6 +16,7 @@ use tracing::warn;
 use crate::{
     capture::CaptureBackend,
     cli::{CaptureOptions, ScreenOptions},
+    overlay::OverlaySession,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -118,12 +119,13 @@ pub fn serve() -> Result<()> {
         .with_context(|| format!("failed to secure daemon socket {}", path.display()))?;
 
     let backend = CaptureBackend::new()?;
+    let mut overlay_session: Option<OverlaySession> = None;
     println!("snappers daemon listening on {}", path.display());
 
     for incoming in listener.incoming() {
         match incoming {
             Ok(stream) => {
-                if let Err(error) = handle_client(stream, &backend) {
+                if let Err(error) = handle_client(stream, &backend, &mut overlay_session) {
                     warn!("daemon request failed: {error:#}");
                 }
             }
@@ -135,7 +137,11 @@ pub fn serve() -> Result<()> {
     Ok(())
 }
 
-fn handle_client(mut stream: UnixStream, backend: &CaptureBackend) -> Result<()> {
+fn handle_client(
+    mut stream: UnixStream,
+    backend: &CaptureBackend,
+    overlay_session: &mut Option<OverlaySession>,
+) -> Result<()> {
     let mut request_line = String::new();
     BufReader::new(stream.try_clone()?)
         .read_line(&mut request_line)
@@ -149,7 +155,7 @@ fn handle_client(mut stream: UnixStream, backend: &CaptureBackend) -> Result<()>
     } else {
         match serde_json::from_str::<DaemonRequest>(&request_line)
             .context("invalid daemon request")
-            .and_then(|request| crate::handle_daemon_request(backend, request))
+            .and_then(|request| crate::handle_daemon_request(backend, request, overlay_session))
         {
             Ok(()) => DaemonResponse {
                 ok: true,
