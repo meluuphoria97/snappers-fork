@@ -219,6 +219,9 @@ fn renderer_outputs_for_snapshot(
     overlays.iter().map(|overlay| {
         let capture = snapshot.outputs.iter().find(|output| output.name == overlay.name)
             .with_context(|| format!("captured output {} is no longer available", overlay.name))?;
+        if capture.logical_rect != overlay.logical_rect {
+            anyhow::bail!("output {} changed geometry; the persistent overlay must be recreated", overlay.name);
+        }
         Ok(RendererOutputInit {
             wl_surface: overlay.layer.wl_surface().clone(),
             logical_size: overlay.logical_size,
