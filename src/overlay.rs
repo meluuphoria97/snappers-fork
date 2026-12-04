@@ -160,7 +160,8 @@ impl OverlaySession {
 
     pub fn select_region(
         &mut self,
-            show_pointer: bool,
+        snapshot: CaptureSnapshot,
+        show_pointer: bool,
     ) -> Result<Option<OverlayResult>> {
         let renderer_outputs = renderer_outputs_for_snapshot(&snapshot, &self.app.overlays)?;
         if let Some(renderer) = self.app.renderer.as_mut() {
@@ -206,6 +207,7 @@ impl OverlaySession {
 }
 
 pub fn select_region(
+    snapshot: CaptureSnapshot,
     config: AppConfig,
     show_pointer: bool,
 ) -> Result<Option<OverlayResult>> {
