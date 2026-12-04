@@ -206,7 +206,6 @@ impl OverlaySession {
 }
 
 pub fn select_region(
-    snapshot: CaptureSnapshot,
     config: AppConfig,
     show_pointer: bool,
 ) -> Result<Option<OverlayResult>> {
