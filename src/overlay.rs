@@ -24,7 +24,7 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler},
 };
 use wayland_client::{
-    Connection, QueueHandle,
+    Connection, EventQueue, QueueHandle,
     globals::registry_queue_init,
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface, wl_touch},
 };
@@ -45,129 +45,196 @@ pub struct OverlayResult {
     pub write_to_disk: bool,
 }
 
+pub struct OverlaySession {
+    // Drop the renderer and its raw Wayland surfaces before the connection.
+    app: OverlayApp,
+    event_queue: EventQueue<OverlayApp>,
+    _conn: Connection,
+}
+
+impl OverlaySession {
+    pub fn new(snapshot: CaptureSnapshot, config: AppConfig) -> Result<Self> {
+        let conn =
+            Connection::connect_to_env().context("failed to connect to wayland for the overlay UI")?;
+        let (globals, mut event_queue) = registry_queue_init(&conn)?;
+        let qh = event_queue.handle();
+
+        let compositor =
+            CompositorState::bind(&globals, &qh).context("wl_compositor is not available")?;
+        let layer_shell =
+            LayerShell::bind(&globals, &qh).context("wlr-layer-shell is not available")?;
+        let shm = Shm::bind(&globals, &qh).context("wl_shm is not available")?;
+
+        let theme = config.theme.clone();
+        let mut app = OverlayApp {
+            registry_state: RegistryState::new(&globals),
+            seat_state: SeatState::new(&globals, &qh),
+            output_state: OutputState::new(&globals, &qh),
+            shm,
+            panels: build_panel_assets(&theme)?,
+            overlays: Vec::new(),
+            model: None,
+            renderer: None,
+            keyboard: None,
+            pointer: None,
+            touch: None,
+            modifiers: Modifiers::default(),
+            exit: None,
+            closed: false,
+            dirty: false,
+            config,
+        };
+
+        event_queue.roundtrip(&mut app)?;
+
+        let known_outputs: Vec<_> = app
+            .output_state
+            .outputs()
+            .filter_map(|output| app.output_state.info(&output).map(|info| (output, info)))
+            .collect();
+
+        let mut matched = Vec::new();
+        let mut renderer_outputs = Vec::new();
+        for capture in &snapshot.outputs {
+            let Some((wl_output, info)) = known_outputs
+                .iter()
+                .find(|(_, info)| output_matches_capture(capture, info))
+            else {
+                continue;
+            };
+
+            let surface = compositor.create_surface(&qh);
+            let layer = layer_shell.create_layer_surface(
+                &qh,
+                surface,
+                Layer::Overlay,
+                Some("snappers"),
+                Some(wl_output),
+            );
+            layer.set_anchor(Anchor::all());
+            layer.set_exclusive_zone(-1);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+            layer.commit();
+
+            let logical_rect = logical_rect(info).unwrap_or(capture.logical_rect);
+            let size = Size::new(logical_rect.width, logical_rect.height);
+            matched.push(OverlaySurface {
+                name: capture.name.clone(),
+                logical_rect,
+                logical_size: size,
+                scale_factor: info.scale_factor.max(1),
+                layer,
+                configured: false,
+            });
+            renderer_outputs.push(RendererOutputInit {
+                wl_surface: matched.last().expect("overlay surface was just pushed")
+                    .layer.wl_surface().clone(),
+                logical_size: size,
+                scale_factor: info.scale_factor.max(1),
+                with_pointer: PixelSurface::from_rgba_image(&capture.screenshot_with_pointer),
+                without_pointer: PixelSurface::from_rgba_image(&capture.screenshot_without_pointer),
+            });
+        }
+
+        if matched.is_empty() {
+            anyhow::bail!(
+                "the overlay could not match any captured outputs to current wayland outputs"
+            );
+        }
+
+        app.renderer = Some(OverlayRenderer::new(
+            &conn,
+            &app.shm,
+            renderer_outputs,
+            app.panels.clone(),
+            theme,
+        )?);
+        app.overlays = matched;
+
+        Ok(Self {
+            app,
+            event_queue,
+            _conn: conn,
+        })
+    }
+
+    pub fn select_region(
+        &mut self,
+            show_pointer: bool,
+    ) -> Result<Option<OverlayResult>> {
+        let renderer_outputs = renderer_outputs_for_snapshot(&snapshot, &self.app.overlays)?;
+        if let Some(renderer) = self.app.renderer.as_mut() {
+            renderer.update_screenshots(&renderer_outputs)?;
+        }
+
+        let model_outputs = self.app.overlays.iter().map(|surface| ModelOutputState {
+            logical_rect: surface.logical_rect,
+        }).collect::<Vec<_>>();
+        self.app.model = Some(SelectionModel::new(model_outputs, 0, show_pointer));
+        self.app.exit = None;
+        self.app.dirty = true;
+
+        for overlay in &self.app.overlays {
+            overlay.layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+            overlay.layer.commit();
+        }
+
+        let qh = self.event_queue.handle();
+        while self.app.exit.is_none() {
+            self.event_queue.blocking_dispatch(&mut self.app)?;
+            if self.app.dirty && self.app.overlays.iter().all(|surface| surface.configured) {
+                self.app.draw_all(&qh)?;
+            }
+        }
+
+        if self.app.closed {
+            anyhow::bail!("the compositor closed a snappers overlay surface");
+        }
+
+        let result = self.app.exit.take().unwrap_or(None);
+        self.app.model = None;
+
+        for overlay in &self.app.overlays {
+            overlay.layer.wl_surface().attach(None, 0, 0);
+            overlay.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+            overlay.layer.commit();
+        }
+        self.app.dirty = false;
+
+        Ok(result)
+    }
+}
+
 pub fn select_region(
-    snapshot: CaptureSnapshot,
     config: AppConfig,
     show_pointer: bool,
 ) -> Result<Option<OverlayResult>> {
-    let conn =
-        Connection::connect_to_env().context("failed to connect to wayland for the overlay UI")?;
-    let (globals, mut event_queue) = registry_queue_init(&conn)?;
-    let qh = event_queue.handle();
+    let mut session = OverlaySession::new(snapshot.clone(), config)?;
+    session.select_region(snapshot, show_pointer)
+}
 
-    let compositor =
-        CompositorState::bind(&globals, &qh).context("wl_compositor is not available")?;
-    let layer_shell =
-        LayerShell::bind(&globals, &qh).context("wlr-layer-shell is not available")?;
-    let shm = Shm::bind(&globals, &qh).context("wl_shm is not available")?;
-
-    let theme = config.theme.clone();
-    let mut app = OverlayApp {
-        registry_state: RegistryState::new(&globals),
-        seat_state: SeatState::new(&globals, &qh),
-        output_state: OutputState::new(&globals, &qh),
-        shm,
-        panels: build_panel_assets(&theme)?,
-        overlays: Vec::new(),
-        model: None,
-        renderer: None,
-        keyboard: None,
-        pointer: None,
-        touch: None,
-        modifiers: Modifiers::default(),
-        exit: None,
-        dirty: true,
-        snapshot,
-        config,
-    };
-
-    event_queue.roundtrip(&mut app)?;
-
-    let known_outputs: Vec<_> = app
-        .output_state
-        .outputs()
-        .filter_map(|output| app.output_state.info(&output).map(|info| (output, info)))
-        .collect();
-
-    let mut matched = Vec::new();
-    let mut renderer_outputs = Vec::new();
-    for capture in &app.snapshot.outputs {
-        let Some((wl_output, info)) = known_outputs
-            .iter()
-            .find(|(_, info)| output_matches_capture(capture, info))
-        else {
-            continue;
-        };
-
-        let surface = compositor.create_surface(&qh);
-        let layer = layer_shell.create_layer_surface(
-            &qh,
-            surface,
-            Layer::Overlay,
-            Some("snappers"),
-            Some(wl_output),
-        );
-        layer.set_anchor(Anchor::all());
-        layer.set_exclusive_zone(-1);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
-        layer.commit();
-
-        let logical_rect = logical_rect(info).unwrap_or(capture.logical_rect);
-        let size = Size::new(logical_rect.width, logical_rect.height);
-        matched.push(OverlaySurface {
-            logical_rect,
-            logical_size: size,
-            scale_factor: info.scale_factor.max(1),
-            layer,
-            configured: false,
-        });
-        renderer_outputs.push(RendererOutputInit {
-            wl_surface: matched
-                .last()
-                .expect("overlay surface was just pushed")
-                .layer
-                .wl_surface()
-                .clone(),
-            logical_size: size,
-            scale_factor: info.scale_factor.max(1),
+fn renderer_outputs_for_snapshot(
+    snapshot: &CaptureSnapshot,
+    overlays: &[OverlaySurface],
+) -> Result<Vec<RendererOutputInit>> {
+    overlays.iter().map(|overlay| {
+        let capture = snapshot.outputs.iter().find(|output| output.name == overlay.name)
+            .with_context(|| format!("captured output {} is no longer available", overlay.name))?;
+        if capture.logical_rect != overlay.logical_rect {
+            anyhow::bail!("output {} changed geometry; the persistent overlay must be recreated", overlay.name);
+        }
+        Ok(RendererOutputInit {
+            wl_surface: overlay.layer.wl_surface().clone(),
+            logical_size: overlay.logical_size,
+            scale_factor: overlay.scale_factor,
             with_pointer: PixelSurface::from_rgba_image(&capture.screenshot_with_pointer),
             without_pointer: PixelSurface::from_rgba_image(&capture.screenshot_without_pointer),
-        });
-    }
-
-    if matched.is_empty() {
-        anyhow::bail!(
-            "the overlay could not match any captured outputs to current wayland outputs"
-        );
-    }
-
-    let model_outputs = matched
-        .iter()
-        .map(|surface| ModelOutputState {
-            logical_rect: surface.logical_rect,
         })
-        .collect::<Vec<_>>();
-    app.renderer = Some(OverlayRenderer::new(
-        &conn,
-        &app.shm,
-        renderer_outputs,
-        app.panels.clone(),
-        theme,
-    )?);
-    app.model = Some(SelectionModel::new(model_outputs, 0, show_pointer));
-    app.overlays = matched;
-
-    while app.exit.is_none() {
-        event_queue.blocking_dispatch(&mut app)?;
-        if app.dirty && app.overlays.iter().all(|surface| surface.configured) {
-            app.draw_all(&qh)?;
-        }
-    }
-
-    Ok(app.exit.unwrap_or(None))
+    }).collect()
 }
 
 struct OverlaySurface {
+    name: String,
     logical_rect: Rect,
     logical_size: Size,
     scale_factor: i32,
@@ -176,21 +243,23 @@ struct OverlaySurface {
 }
 
 struct OverlayApp {
+    // Renderer owns WGPU surfaces created from the layer surfaces below.
+    // Keep it first so it is dropped before those surfaces and the Wayland connection.
+    renderer: Option<OverlayRenderer>,
+    overlays: Vec<OverlaySurface>,
     registry_state: RegistryState,
     seat_state: SeatState,
     output_state: OutputState,
     shm: Shm,
     panels: PanelAssets,
-    overlays: Vec<OverlaySurface>,
     model: Option<SelectionModel>,
-    renderer: Option<OverlayRenderer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     touch: Option<wl_touch::WlTouch>,
     modifiers: Modifiers,
     exit: Option<Option<OverlayResult>>,
+    closed: bool,
     dirty: bool,
-    snapshot: CaptureSnapshot,
     config: AppConfig,
 }
 
@@ -456,6 +525,7 @@ impl OutputHandler for OverlayApp {
 
 impl LayerShellHandler for OverlayApp {
     fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _layer: &LayerSurface) {
+        self.closed = true;
         self.exit = Some(None);
     }
 

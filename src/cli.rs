@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -19,6 +20,8 @@ pub enum Command {
     Area(CaptureOptions),
     /// Capture a whole output directly.
     Screen(ScreenOptions),
+    /// Run the persistent screenshot daemon in the foreground.
+    Daemon,
     /// Print the resolved config path.
     ConfigPath,
     #[command(hide = true)]
@@ -34,9 +37,15 @@ mod tests {
         let cli = Cli::parse_from(["snappers", "clipboard-serve"]);
         assert!(matches!(cli.command, Command::ClipboardServe));
     }
+
+    #[test]
+    fn parses_daemon_subcommand() {
+        let cli = Cli::parse_from(["snappers", "daemon"]);
+        assert!(matches!(cli.command, Command::Daemon));
+    }
 }
 
-#[derive(Debug, Clone, Args)]
+#[derive(Debug, Clone, Args, Serialize, Deserialize)]
 pub struct CaptureOptions {
     /// Save to the configured screenshot path after copying to the clipboard.
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
@@ -49,7 +58,7 @@ pub struct CaptureOptions {
     pub path: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Args)]
+#[derive(Debug, Clone, Args, Serialize, Deserialize)]
 pub struct ScreenOptions {
     #[command(flatten)]
     pub capture: CaptureOptions,
