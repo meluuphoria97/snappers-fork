@@ -39,6 +39,9 @@ fn socket_path() -> Result<PathBuf> {
 
 /// Returns true if a daemon handled the request, false if no daemon is running.
 pub fn try_send(request: DaemonRequest) -> Result<bool> {
+    if env::var_os("XDG_RUNTIME_DIR").is_none() {
+        return Ok(false);
+    }
     let path = socket_path()?;
     let mut stream = match UnixStream::connect(&path) {
         Ok(stream) => stream,
