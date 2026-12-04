@@ -260,7 +260,6 @@ struct OverlayApp {
     exit: Option<Option<OverlayResult>>,
     closed: bool,
     dirty: bool,
-    snapshot: CaptureSnapshot,
     config: AppConfig,
 }
 
