@@ -176,6 +176,7 @@ impl OverlaySession {
         self.app.dirty = true;
 
         for overlay in &self.app.overlays {
+            overlay.layer.set_layer(Layer::Overlay);
             overlay.layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
             overlay.layer.commit();
         }
@@ -195,9 +196,13 @@ impl OverlaySession {
         let result = self.app.exit.take().unwrap_or(None);
         self.app.model = None;
 
+        // Keep the WGPU-owned surface and its last buffer intact for reuse.
+        // Moving it behind the desktop hides the full-screen capture without
+        // issuing wl_surface.attach(None), which would conflict with WGPU's
+        // surface/buffer lifecycle.
         for overlay in &self.app.overlays {
-            overlay.layer.wl_surface().attach(None, 0, 0);
             overlay.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+            overlay.layer.set_layer(Layer::Background);
             overlay.layer.commit();
         }
         self.app.dirty = false;
