@@ -81,7 +81,6 @@ impl OverlaySession {
             exit: None,
             closed: false,
             dirty: false,
-            snapshot,
             config,
         };
 
@@ -95,7 +94,7 @@ impl OverlaySession {
 
         let mut matched = Vec::new();
         let mut renderer_outputs = Vec::new();
-        for capture in &app.snapshot.outputs {
+        for capture in &snapshot.outputs {
             let Some((wl_output, info)) = known_outputs
                 .iter()
                 .find(|(_, info)| output_matches_capture(capture, info))
@@ -160,8 +159,7 @@ impl OverlaySession {
 
     pub fn select_region(
         &mut self,
-        snapshot: CaptureSnapshot,
-        show_pointer: bool,
+            show_pointer: bool,
     ) -> Result<Option<OverlayResult>> {
         let renderer_outputs = renderer_outputs_for_snapshot(&snapshot, &self.app.overlays)?;
         if let Some(renderer) = self.app.renderer.as_mut() {
@@ -171,7 +169,6 @@ impl OverlaySession {
         let model_outputs = self.app.overlays.iter().map(|surface| ModelOutputState {
             logical_rect: surface.logical_rect,
         }).collect::<Vec<_>>();
-        self.app.snapshot = snapshot;
         self.app.model = Some(SelectionModel::new(model_outputs, 0, show_pointer));
         self.app.exit = None;
         self.app.dirty = true;
