@@ -79,6 +79,7 @@ impl OverlaySession {
             touch: None,
             modifiers: Modifiers::default(),
             exit: None,
+            closed: false,
             dirty: false,
             snapshot,
             config,
@@ -188,6 +189,10 @@ impl OverlaySession {
             }
         }
 
+        if self.app.closed {
+            anyhow::bail!("the compositor closed a snappers overlay surface");
+        }
+
         let result = self.app.exit.take().unwrap_or(None);
         self.app.model = None;
 
@@ -255,6 +260,7 @@ struct OverlayApp {
     touch: Option<wl_touch::WlTouch>,
     modifiers: Modifiers,
     exit: Option<Option<OverlayResult>>,
+    closed: bool,
     dirty: bool,
     snapshot: CaptureSnapshot,
     config: AppConfig,
@@ -522,6 +528,7 @@ impl OutputHandler for OverlayApp {
 
 impl LayerShellHandler for OverlayApp {
     fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _layer: &LayerSurface) {
+        self.closed = true;
         self.exit = Some(None);
     }
 
