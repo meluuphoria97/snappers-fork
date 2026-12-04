@@ -197,9 +197,8 @@ impl OverlaySession {
         self.app.model = None;
 
         for overlay in &self.app.overlays {
-            overlay.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
             overlay.layer.wl_surface().attach(None, 0, 0);
-            overlay.layer.wl_surface().commit();
+            overlay.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
             overlay.layer.commit();
         }
         self.app.dirty = false;
