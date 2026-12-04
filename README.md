@@ -47,11 +47,14 @@ cargo build --release
 snappers area
 snappers screen
 snappers screen --output DP-1
+snappers daemon
 snappers config-path
 ```
 
 Notes:
 
+- `snappers daemon` starts a persistent background service in the foreground. Keep it running from your compositor startup; `area` and `screen` automatically use it when its socket is available, and fall back to one-shot mode otherwise.
+- The daemon keeps the Wayshot capture connection alive between requests. The interactive area overlay and its renderer are still initialized per selection in this first daemon implementation.
 - `area` opens the niri-style selection overlay.
 - `screen` captures the output under the pointer by default.
 - `screen --output <name>` bypasses auto-selection and captures the named output.
