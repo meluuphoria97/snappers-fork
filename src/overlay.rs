@@ -46,9 +46,10 @@ pub struct OverlayResult {
 }
 
 pub struct OverlaySession {
-    _conn: Connection,
-    event_queue: EventQueue<OverlayApp>,
+    // Drop the renderer and its raw Wayland surfaces before the connection.
     app: OverlayApp,
+    event_queue: EventQueue<OverlayApp>,
+    _conn: Connection,
 }
 
 impl OverlaySession {
@@ -151,9 +152,9 @@ impl OverlaySession {
         app.overlays = matched;
 
         Ok(Self {
-            _conn: conn,
-            event_queue,
             app,
+            event_queue,
+            _conn: conn,
         })
     }
 
@@ -243,14 +244,16 @@ struct OverlaySurface {
 }
 
 struct OverlayApp {
+    // Renderer owns WGPU surfaces created from the layer surfaces below.
+    // Keep it first so it is dropped before those surfaces and the Wayland connection.
+    renderer: Option<OverlayRenderer>,
+    overlays: Vec<OverlaySurface>,
     registry_state: RegistryState,
     seat_state: SeatState,
     output_state: OutputState,
     shm: Shm,
     panels: PanelAssets,
-    overlays: Vec<OverlaySurface>,
     model: Option<SelectionModel>,
-    renderer: Option<OverlayRenderer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     touch: Option<wl_touch::WlTouch>,
