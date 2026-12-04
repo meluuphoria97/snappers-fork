@@ -72,13 +72,17 @@ pub(crate) fn handle_daemon_request(
             if overlay_session.is_none() {
                 *overlay_session = Some(OverlaySession::new(snapshot.clone(), config.clone())?);
             }
-            capture_area_with_snapshot(
+            let result = capture_area_with_snapshot(
                 backend,
                 options,
                 &config,
                 snapshot,
                 overlay_session.as_mut(),
-            )
+            );
+            if result.is_err() {
+                *overlay_session = None;
+            }
+            result
         }
     }
 }
