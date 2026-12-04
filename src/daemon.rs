@@ -146,7 +146,7 @@ fn handle_client(mut stream: UnixStream, backend: &CaptureBackend) -> Result<()>
     } else {
         match serde_json::from_str::<DaemonRequest>(&request_line)
             .context("invalid daemon request")
-            .and_then(crate::handle_daemon_request.bind_backend(backend))
+            .and_then(|request| crate::handle_daemon_request(backend, request))
         {
             Ok(()) => DaemonResponse {
                 ok: true,
