@@ -174,6 +174,49 @@ fn screenshot_variant(output: &CaptureOutput, show_pointer: bool) -> DynamicImag
     }
 }
 
+/// Crop an area from the original snapshot used by the selection overlay.
+/// The selected region must fit on a single captured output.
+pub fn crop_snapshot_region(
+    snapshot: &CaptureSnapshot,
+    region: Rect,
+    show_pointer: bool,
+) -> Result<DynamicImage> {
+    let output = snapshot
+        .outputs
+        .iter()
+        .find(|output| {
+            let bounds = output.logical_rect;
+            region.width > 0
+                && region.height > 0
+                && region.x >= bounds.x
+                && region.y >= bounds.y
+                && i64::from(region.x) + i64::from(region.width)
+                    <= i64::from(bounds.x) + i64::from(bounds.width)
+                && i64::from(region.y) + i64::from(region.height)
+                    <= i64::from(bounds.y) + i64::from(bounds.height)
+        })
+        .context("the selected region must fit within one captured output")?;
+
+    let source = screenshot_variant(output, show_pointer).to_rgba8();
+    let bounds = output.logical_rect;
+    let scale_x = source.width() as f64 / bounds.width as f64;
+    let scale_y = source.height() as f64 / bounds.height as f64;
+
+    let left = ((region.x - bounds.x) as f64 * scale_x).floor() as u32;
+    let top = ((region.y - bounds.y) as f64 * scale_y).floor() as u32;
+    let right = (((region.x - bounds.x + region.width) as f64) * scale_x).ceil() as u32;
+    let bottom = (((region.y - bounds.y + region.height) as f64) * scale_y).ceil() as u32;
+
+    let left = left.min(source.width());
+    let top = top.min(source.height());
+    let right = right.min(source.width());
+    let bottom = bottom.min(source.height());
+    anyhow::ensure!(right > left && bottom > top, "selected region has no pixels in the captured image");
+
+    let cropped = image::imageops::crop_imm(&source, left, top, right - left, bottom - top);
+    Ok(DynamicImage::ImageRgba8(cropped.to_image()))
+}
+
 fn region_to_logical(rect: Rect) -> LogicalRegion {
     LogicalRegion {
         inner: Region {
