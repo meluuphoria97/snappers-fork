@@ -1,7 +1,7 @@
 /// Configurable color themes for the overlay UI.
 
 /// An RGBA color with components in the 0.0–1.0 range.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgba {
     pub r: f64,
     pub g: f64,
@@ -10,6 +10,20 @@ pub struct Rgba {
 }
 
 impl Rgba {
+    /// Parse #RRGGBB or #RRGGBBAA.
+    pub fn parse_hex(raw: &str) -> anyhow::Result<Self> {
+        let value = raw.strip_prefix('#').unwrap_or(raw);
+        anyhow::ensure!(value.len() == 6 || value.len() == 8, "color must be #RRGGBB or #RRGGBBAA, got `{raw}`");
+        let channel = |range: std::ops::Range<usize>| -> anyhow::Result<u8> {
+            Ok(u8::from_str_radix(&value[range], 16)?)
+        };
+        let r = channel(0..2)?;
+        let g = channel(2..4)?;
+        let b = channel(4..6)?;
+        let a = if value.len() == 8 { channel(6..8)? as f64 / 255.0 } else { 1.0 };
+        Ok(Self { r: r as f64 / 255.0, g: g as f64 / 255.0, b: b as f64 / 255.0, a })
+    }
+
     /// Set this color as the current Cairo source.
     pub fn set_source(&self, cr: &cairo::Context) {
         cr.set_source_rgba(self.r, self.g, self.b, self.a);

@@ -15,7 +15,7 @@ use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
 use crate::{
-    capture::CaptureBackend,
+    capture::{CaptureBackend, crop_snapshot_region},
     cli::{Cli, Command},
     clipboard::serve_png_clipboard,
     config::{AppConfig, config_path},
@@ -58,28 +58,23 @@ fn main() -> Result<()> {
                 Command::Area(options) => {
                     let backend = CaptureBackend::new()?;
                     let snapshot = backend.snapshot()?;
-                    let selection = select_region(snapshot, config.clone(), options.show_pointer)?;
+                    let selection = select_region(snapshot.clone(), config.clone(), options.show_pointer)?;
 
                     let Some(selection) = selection else {
                         return Ok(());
                     };
 
-                    let image = backend
-                        .screenshot_region(selection.region, selection.show_pointer)
-                        .with_context(|| {
-                            let outputs = backend.describe_outputs();
-                            if outputs.is_empty() {
-                                format!(
-                                    "failed to capture the selected region {} and no outputs are currently available",
-                                    selection.region
-                                )
-                            } else {
-                                format!(
-                                    "failed to capture the selected region {} across outputs: {}",
-                                    selection.region, outputs
-                                )
-                            }
-                        })?;
+                    let image = crop_snapshot_region(
+                        &snapshot,
+                        selection.region,
+                        selection.show_pointer,
+                    )
+                    .with_context(|| {
+                        format!(
+                            "failed to crop the selected region {} from the original screen snapshot",
+                            selection.region
+                        )
+                    })?;
                     let write_to_disk = options.write_to_disk && selection.write_to_disk;
                     let path = if write_to_disk {
                         config.resolve_output_path(options.path.as_deref())?
